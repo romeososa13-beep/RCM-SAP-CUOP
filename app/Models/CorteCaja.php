@@ -2,9 +2,13 @@
 
 namespace App\Models;
 
+use App\Exceptions\CobranzaException;
 use Carbon\CarbonInterface;
+use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Cache;
 
 class CorteCaja extends Model
 {
@@ -45,5 +49,20 @@ class CorteCaja extends Model
         $dia = $fecha instanceof CarbonInterface ? $fecha->toDateString() : substr($fecha, 0, 10);
 
         return static::where('user_id', $cajeroId)->whereDate('fecha', $dia)->whereNull('reabierto_at')->exists();
+    }
+
+    /**
+     * Serializa cobros, cancelaciones y el cierre del corte de un cajero en un día:
+     * así ningún pago queda fuera de los totales de un corte que se cierra al mismo tiempo.
+     */
+    public static function conCandado(int $cajeroId, CarbonInterface|string $fecha, Closure $callback): mixed
+    {
+        $dia = $fecha instanceof CarbonInterface ? $fecha->toDateString() : substr($fecha, 0, 10);
+
+        try {
+            return Cache::lock("corte-caja:{$cajeroId}:{$dia}", 60)->block(15, $callback);
+        } catch (LockTimeoutException) {
+            throw new CobranzaException('El corte de caja de ese día se está procesando. Intente de nuevo en unos segundos.');
+        }
     }
 }

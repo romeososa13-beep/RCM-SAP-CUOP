@@ -25,7 +25,10 @@ class CancelarPagoAction
             throw new CobranzaException('Indique el motivo de la cancelación (mínimo 5 caracteres).');
         }
 
-        DB::transaction(function () use ($pagoId, $usuario, $motivo) {
+        $original = Pago::query()->find($pagoId, ['id', 'user_id', 'fecha_pago'])
+            ?? throw new CobranzaException('El pago no existe o ya fue cancelado.');
+
+        CorteCaja::conCandado($original->user_id, $original->fecha_pago, fn () => DB::transaction(function () use ($pagoId, $usuario, $motivo) {
             $pago = Pago::query()->whereKey($pagoId)->lockForUpdate()->first();
 
             if (! $pago) {
@@ -48,6 +51,6 @@ class CancelarPagoAction
             $adeudo->forceFill([
                 'pagado' => RegistrarPagoAction::aCentavos($adeudo->saldo_pendiente) <= 0,
             ])->save();
-        });
+        }));
     }
 }

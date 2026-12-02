@@ -24,7 +24,7 @@ class CorteCajaAction
             throw new CobranzaException('No se puede cerrar un día que todavía no llega.');
         }
 
-        return DB::transaction(function () use ($cajero, $fecha, $usuario) {
+        return CorteCaja::conCandado($cajero->id, $fecha, fn () => DB::transaction(function () use ($cajero, $fecha, $usuario) {
             $existente = CorteCaja::where('user_id', $cajero->id)->whereDate('fecha', $fecha->toDateString())->lockForUpdate()->first();
             if ($existente?->esta_cerrado) {
                 throw new CobranzaException('Ese corte ya está cerrado.');
@@ -45,7 +45,7 @@ class CorteCajaAction
                 "Corte de {$cajero->name} del {$fecha->format('d/m/Y')} cerrado: {$c['num']} pagos por $".number_format($c['total'], 2));
 
             return $corte;
-        });
+        }));
     }
 
     public function reabrir(int $corteId, User $usuario, string $motivo): CorteCaja
