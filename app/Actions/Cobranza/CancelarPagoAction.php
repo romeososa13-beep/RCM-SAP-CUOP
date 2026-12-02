@@ -4,6 +4,7 @@ namespace App\Actions\Cobranza;
 
 use App\Exceptions\CobranzaException;
 use App\Models\Adeudo;
+use App\Models\Bitacora;
 use App\Models\CorteCaja;
 use App\Models\Pago;
 use App\Models\User;
@@ -40,6 +41,7 @@ class CancelarPagoAction
             }
 
             $adeudo = Adeudo::query()->whereKey($pago->adeudo_id)->lockForUpdate()->firstOrFail();
+            $liquidadoATiempo = $this->liquidadoATiempo($adeudo);
 
             $pago->forceFill([
                 'cancelado_por' => $usuario->getKey(),
@@ -51,6 +53,29 @@ class CancelarPagoAction
             $adeudo->forceFill([
                 'pagado' => RegistrarPagoAction::aCentavos($adeudo->saldo_pendiente) <= 0,
             ])->save();
+
+            if ($liquidadoATiempo && ! $adeudo->pagado) {
+                $adeudo->forceFill(['exento_recargo' => true])->save();
+                Bitacora::registrar('exento_recargo', 'adeudo', $adeudo->id,
+                    "{$adeudo->matricula} · {$adeudo->concepto} · sin recargo: el pago cancelado {$pago->folio_pago} se hizo a tiempo");
+            }
         }));
+    }
+
+    /**
+     * El adeudo estaba liquidado sin recargo y con todos sus pagos dentro del plazo:
+     * cancelar uno de ellos (p. ej. por error de captura) no debe generar recargo.
+     */
+    private function liquidadoATiempo(Adeudo $adeudo): bool
+    {
+        if (! $adeudo->pagado || $adeudo->exento_recargo || (float) $adeudo->recargo_aplicado > 0
+            || ! in_array($adeudo->tipo->value, config('cobranza.tipos_con_recargo'), true)) {
+            return false;
+        }
+
+        $limite = $adeudo->fecha_vencimiento->toDateString();
+
+        return $adeudo->pagos()->get(['fecha_pago'])
+            ->every(fn (Pago $p) => $p->fecha_pago->toDateString() <= $limite);
     }
 }

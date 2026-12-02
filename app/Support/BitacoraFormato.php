@@ -20,7 +20,7 @@ class BitacoraFormato
 
     public const ACCIONES = [
         'creado' => 'Alta', 'actualizado' => 'Cambio', 'eliminado' => 'Eliminado', 'cancelado' => 'Cancelado',
-        'rol' => 'Cambio de rol', 'proceso' => 'Ejecución', 'condonado' => 'Recargo condonado', 'cierre' => 'Cierre de corte', 'reapertura' => 'Reapertura de corte', 'correo' => 'Correo enviado',
+        'rol' => 'Cambio de rol', 'proceso' => 'Ejecución', 'condonado' => 'Recargo condonado', 'exento_recargo' => 'Exento de recargo', 'cierre' => 'Cierre de corte', 'reapertura' => 'Reapertura de corte', 'correo' => 'Correo enviado',
     ];
 
     private const CAMPOS = [

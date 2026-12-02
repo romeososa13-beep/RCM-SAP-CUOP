@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Cobranza\CancelarPagoAction;
 use App\Actions\Cobranza\RegistrarPagoAction;
 use App\Enums\FormaPago;
 use App\Enums\TipoAdeudo;
@@ -93,6 +94,41 @@ class ReglasCobranzaTest extends TestCase
         // Una sola vez
         app(RecargoService::class)->aplicar(Carbon::parse('2027-03-20'));
         $this->assertSame('180.00', $this->cargo(TipoAdeudo::COLEGIATURA)->recargo_aplicado);
+    }
+
+    public function test_cancelar_un_pago_hecho_a_tiempo_no_genera_recargo(): void
+    {
+        $admin = User::where('email', 'admin@cuop.test')->first();
+        $col = $this->cargo(TipoAdeudo::COLEGIATURA);
+        $ing = $this->cargo(TipoAdeudo::INGLES);
+
+        // Colegiatura liquidada a tiempo; inglés con abono parcial a tiempo.
+        $pagoCol = app(RegistrarPagoAction::class)->execute($col->id, 1370, FormaPago::EFECTIVO, $admin);
+        $pagoIng = app(RegistrarPagoAction::class)->execute($ing->id, 100, FormaPago::EFECTIVO, $admin);
+
+        Carbon::setTestNow('2027-03-12 09:00');
+        app(CancelarPagoAction::class)->execute($pagoCol->id, $admin, 'ERROR DE CAPTURA');
+        app(CancelarPagoAction::class)->execute($pagoIng->id, $admin, 'ERROR DE CAPTURA');
+        app(RecargoService::class)->aplicar(Carbon::parse('2027-03-12'));
+
+        $this->assertSame('0.00', $col->fresh()->recargo_aplicado);
+        $this->assertTrue($col->fresh()->exento_recargo);
+        $this->assertSame('35.00', $ing->fresh()->recargo_aplicado, 'Un abono parcial no liquidaba el cargo: sí lleva recargo');
+    }
+
+    public function test_cancelar_un_pago_tardio_si_genera_recargo(): void
+    {
+        $admin = User::where('email', 'admin@cuop.test')->first();
+        $col = $this->cargo(TipoAdeudo::COLEGIATURA);
+
+        // Pagado el día 11, antes de que corriera el proceso de recargos.
+        Carbon::setTestNow('2027-03-11 07:00');
+        $pago = app(RegistrarPagoAction::class)->execute($col->id, 1370, FormaPago::EFECTIVO, $admin);
+        app(CancelarPagoAction::class)->execute($pago->id, $admin, 'ERROR DE CAPTURA');
+        app(RecargoService::class)->aplicar(Carbon::parse('2027-03-11'));
+
+        $this->assertSame('180.00', $col->fresh()->recargo_aplicado);
+        $this->assertFalse($col->fresh()->exento_recargo);
     }
 
     public function test_bloqueo_desde_el_dia_16_y_se_libera_al_pagar(): void
