@@ -26,25 +26,38 @@ class Login extends Component
     {
         $this->validate();
 
-        $key = Str::lower($this->email).'|'.request()->ip();
+        $correo = Str::lower(trim($this->email));
+        // 5 intentos por minuto desde una IP y, aunque cambien de IP, 20 cada 15 minutos por correo.
+        $limites = [$correo.'|'.request()->ip() => [5, 60], self::claveCorreo($correo) => [20, 900]];
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            $this->addError('email', 'Demasiados intentos. Intente en '.RateLimiter::availableIn($key).' s.');
+        foreach ($limites as $clave => [$maximo]) {
+            if (RateLimiter::tooManyAttempts($clave, $maximo)) {
+                $this->addError('email', 'Demasiados intentos. Intente en '.RateLimiter::availableIn($clave).' s.');
 
-            return;
+                return;
+            }
         }
 
-        if (! Auth::attempt(['email' => Str::lower(trim($this->email)), 'password' => $this->password, 'activo' => true], $this->remember)) {
-            RateLimiter::hit($key);
+        if (! Auth::attempt(['email' => $correo, 'password' => $this->password, 'activo' => true], $this->remember)) {
+            foreach ($limites as $clave => [, $segundos]) {
+                RateLimiter::hit($clave, $segundos);
+            }
             $this->addError('email', 'Credenciales incorrectas o usuario desactivado.');
 
             return;
         }
 
-        RateLimiter::clear($key);
+        foreach (array_keys($limites) as $clave) {
+            RateLimiter::clear($clave);
+        }
         session()->regenerate();
 
         return $this->redirectIntended(route('home'));
+    }
+
+    public static function claveCorreo(string $correo): string
+    {
+        return 'login:'.Str::lower(trim($correo));
     }
 
     public function render()

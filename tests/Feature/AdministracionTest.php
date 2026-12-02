@@ -15,6 +15,8 @@ use App\Models\Sede;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -44,6 +46,35 @@ class AdministracionTest extends TestCase
         $nuevo = $this->u('caja2@cuop.test');
         $this->assertTrue($nuevo->hasRole('Cajero'));
         $this->assertTrue(Hash::check('Segura2026', $nuevo->password));
+    }
+
+    public function test_la_ip_no_se_puede_falsificar_con_x_forwarded_for(): void
+    {
+        Route::get('/_prueba-ip', fn () => ['ip' => request()->ip(), 'https' => request()->isSecure()]);
+
+        $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.5'])
+            ->withHeaders(['X-Forwarded-For' => '9.9.9.9', 'X-Forwarded-Proto' => 'https'])
+            ->get('/_prueba-ip')
+            ->assertJson(['ip' => '203.0.113.5', 'https' => true]);
+    }
+
+    public function test_limite_de_intentos_por_correo_aunque_cambie_la_ip(): void
+    {
+        // Como si 20 intentos fallidos hubieran llegado desde IPs distintas.
+        for ($i = 0; $i < 20; $i++) {
+            RateLimiter::hit(Login::claveCorreo('ADMIN@cuop.test'), 900);
+        }
+
+        Livewire::test(Login::class)
+            ->set('email', 'admin@cuop.test')->set('password', 'password')
+            ->call('login')->assertHasErrors('email');
+        $this->assertGuest();
+
+        RateLimiter::clear(Login::claveCorreo('admin@cuop.test'));
+        Livewire::test(Login::class)
+            ->set('email', 'admin@cuop.test')->set('password', 'password')
+            ->call('login')->assertHasNoErrors();
+        $this->assertAuthenticated();
     }
 
     public function test_usuario_desactivado_no_entra_y_pierde_su_sesion(): void

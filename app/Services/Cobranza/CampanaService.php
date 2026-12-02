@@ -104,25 +104,28 @@ class CampanaService
         abort_unless(in_array($plantilla, self::PLANTILLAS, true), 422, 'Plantilla no permitida para cobranza.');
         $filas = $this->destinatarios($segmento, $filtros);
 
-        $campana = CampanaCobranza::create([
-            'nombre' => mb_substr(trim($nombre) ?: self::SEGMENTOS[$segmento][0].' '.now()->format('d/m/Y H:i'), 0, 120),
-            'segmento' => $segmento, 'plantilla' => $plantilla, 'filtros' => array_filter($filtros, fn ($v) => $v !== null && $v !== ''),
-            'destinatarios' => $filas->count(), 'saldo_objetivo' => round($filas->sum('saldo'), 2), 'user_id' => $usuario->id,
-        ]);
+        // Todo o nada: si algo falla a la mitad no queda una campaña con mensajes incompletos.
+        return DB::transaction(function () use ($segmento, $plantilla, $filtros, $nombre, $usuario, $filas) {
+            $campana = CampanaCobranza::create([
+                'nombre' => mb_substr(trim($nombre) ?: self::SEGMENTOS[$segmento][0].' '.now()->format('d/m/Y H:i'), 0, 120),
+                'segmento' => $segmento, 'plantilla' => $plantilla, 'filtros' => array_filter($filtros, fn ($v) => $v !== null && $v !== ''),
+                'destinatarios' => $filas->count(), 'saldo_objetivo' => round($filas->sum('saldo'), 2), 'user_id' => $usuario->id,
+            ]);
 
-        $enCola = 0;
-        $omitidos = [];
-        foreach ($filas as $f) {
-            [$m, $motivo] = $f['contacto'] ? [null, $f['contacto']]
-                : $this->mensajeria->plantilla($f['alumno'], $plantilla, $usuario, campanaId: $campana->id);
-            $m ? $enCola++ : ($omitidos[$motivo] = ($omitidos[$motivo] ?? 0) + 1);
-        }
-        $campana->update(['en_cola' => $enCola, 'omitidos' => $omitidos]);
+            $enCola = 0;
+            $omitidos = [];
+            foreach ($filas as $f) {
+                [$m, $motivo] = $f['contacto'] ? [null, $f['contacto']]
+                    : $this->mensajeria->plantilla($f['alumno'], $plantilla, $usuario, campanaId: $campana->id);
+                $m ? $enCola++ : ($omitidos[$motivo] = ($omitidos[$motivo] ?? 0) + 1);
+            }
+            $campana->update(['en_cola' => $enCola, 'omitidos' => $omitidos]);
 
-        Bitacora::registrar('proceso', 'campana_cobranza', $campana->id,
-            "Campaña «{$campana->nombre}» ({$plantilla}): {$enCola} mensajes en cola de {$filas->count()} destinatarios");
+            Bitacora::registrar('proceso', 'campana_cobranza', $campana->id,
+                "Campaña «{$campana->nombre}» ({$plantilla}): {$enCola} mensajes en cola de {$filas->count()} destinatarios");
 
-        return $campana;
+            return $campana;
+        });
     }
 
     /**

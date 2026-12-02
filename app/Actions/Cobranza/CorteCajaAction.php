@@ -58,15 +58,17 @@ class CorteCajaAction
             throw new CobranzaException('Indique el motivo de la reapertura (mínimo 5 caracteres).');
         }
 
-        $corte = CorteCaja::with('cajero:id,name')->findOrFail($corteId);
-        if (! $corte->esta_cerrado) {
-            throw new CobranzaException('Ese corte ya está abierto.');
-        }
-        $corte->update(['reabierto_at' => now(), 'reabierto_por' => $usuario->id, 'motivo_reapertura' => $motivo]);
+        return DB::transaction(function () use ($corteId, $usuario, $motivo) {
+            $corte = CorteCaja::with('cajero:id,name')->lockForUpdate()->findOrFail($corteId);
+            if (! $corte->esta_cerrado) {
+                throw new CobranzaException('Ese corte ya está abierto.');
+            }
+            $corte->update(['reabierto_at' => now(), 'reabierto_por' => $usuario->id, 'motivo_reapertura' => $motivo]);
 
-        Bitacora::registrar('reapertura', 'corte_caja', $corte->id,
-            "Corte de {$corte->cajero->name} del {$corte->fecha->format('d/m/Y')} reabierto · {$motivo}");
+            Bitacora::registrar('reapertura', 'corte_caja', $corte->id,
+                "Corte de {$corte->cajero->name} del {$corte->fecha->format('d/m/Y')} reabierto · {$motivo}");
 
-        return $corte;
+            return $corte;
+        });
     }
 }

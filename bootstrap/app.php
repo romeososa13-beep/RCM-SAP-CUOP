@@ -4,6 +4,7 @@ use App\Http\Middleware\AsegurarUsuarioActivo;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Spatie\Permission\Middleware\RoleMiddleware;
 use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
@@ -25,7 +26,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // Meta llama al webhook sin token CSRF; se autentica con la firma X-Hub-Signature-256.
         $middleware->validateCsrfTokens(except: ['webhooks/whatsapp']);
         // Detrás de un proxy local (nginx del contenedor, «tailscale serve»): respetar X-Forwarded-Proto/Host.
-        $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
+        // X-Forwarded-For NO se respeta: cualquiera podría inventar su IP y saltarse el límite de intentos del login.
+        $middleware->trustProxies(
+            at: env('TRUSTED_PROXIES', '*'),
+            headers: Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //
