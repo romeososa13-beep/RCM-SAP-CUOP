@@ -15,6 +15,8 @@ use App\Models\Pago;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -73,6 +75,40 @@ class CierreCorteTest extends TestCase
         $otro = Pago::where('user_id', $this->cajera->id)->whereDate('fecha_pago', '<', today())->first();
         app(CancelarPagoAction::class)->execute($otro->id, $this->admin, 'ERROR DE CAPTURA');
         $this->assertSoftDeleted($otro);
+    }
+
+    public function test_no_cobra_ni_cancela_mientras_se_cierra_el_mismo_corte(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $adeudo = Adeudo::where('pagado', false)->first();
+        $pagoDelDia = Pago::where('user_id', $this->cajera->id)->whereDate('fecha_pago', today())->first();
+        $pagos = Pago::count();
+
+        // Simula un cierre en curso del corte de la cajera de hoy.
+        $cierre = Cache::lock('corte-caja:'.$this->cajera->id.':'.today()->toDateString(), 60);
+        $this->assertTrue($cierre->get());
+
+        try {
+            foreach ([
+                fn () => app(RegistrarPagoAction::class)->execute($adeudo->id, 10, FormaPago::EFECTIVO, $this->cajera),
+                fn () => app(CancelarPagoAction::class)->execute($pagoDelDia->id, $this->admin, 'ERROR DE CAPTURA'),
+            ] as $operacion) {
+                try {
+                    $operacion();
+                    $this->fail('Debe esperar a que termine el cierre del corte');
+                } catch (CobranzaException $e) {
+                    $this->assertStringContainsString('se está procesando', $e->getMessage());
+                }
+            }
+
+            // Otro cajero no comparte el candado.
+            app(RegistrarPagoAction::class)->execute($adeudo->id, 10, FormaPago::EFECTIVO, $this->admin);
+        } finally {
+            $cierre->release();
+        }
+
+        $this->assertSame($pagos + 1, Pago::count());
+        $this->assertNotSoftDeleted($pagoDelDia);
     }
 
     public function test_reabrir_solo_administrador_con_motivo_y_se_puede_volver_a_cerrar(): void

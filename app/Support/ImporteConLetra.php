@@ -19,6 +19,10 @@ class ImporteConLetra
 
         $letras = preg_replace('/^uno$/u', 'un', $letras);
         $letras = preg_replace('/ uno$/u', ' un', $letras);
+        $letras = preg_replace('/veintiuno$/u', 'veintiún', $letras);
+        if (preg_match('/(millón|millones)$/u', $letras)) {
+            $letras .= ' de';   // "UN MILLÓN DE PESOS"
+        }
 
         return sprintf('%s %s %02d/100 M.N.', mb_strtoupper($letras), $pesos === 1 ? 'PESO' : 'PESOS', $centavos);
     }

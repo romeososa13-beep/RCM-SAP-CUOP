@@ -40,6 +40,13 @@ class RegistrarPagoAction
             throw new CobranzaException("La forma de pago {$formaPago->etiqueta()} requiere número de referencia.");
         }
 
+        return CorteCaja::conCandado($cajero->id, $fechaPago ?? today(),
+            fn () => $this->registrar($adeudoId, $montoCentavos, $formaPago, $cajero, $referencia, $fechaPago));
+    }
+
+    private function registrar(int $adeudoId, int $montoCentavos, FormaPago $formaPago, User $cajero,
+        ?string $referencia, ?CarbonInterface $fechaPago): Pago
+    {
         if (CorteCaja::cerrado($cajero->id, $fechaPago ?? today())) {
             throw new CobranzaException('Tu corte de caja de ese día ya está cerrado. Pide a Administración que lo reabra para cobrar.');
         }
