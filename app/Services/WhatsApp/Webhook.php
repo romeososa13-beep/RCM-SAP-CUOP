@@ -59,11 +59,15 @@ class Webhook
         };
 
         $alumnos = Mensajeria::alumnosDelTelefono($telefono);
-        $entrante = WhatsappMensaje::create([
+        // createOrFirst: si Meta reintenta al mismo tiempo, el índice único de wa_id evita el duplicado sin error 500.
+        $entrante = WhatsappMensaje::createOrFirst(['wa_id' => $waId], [
             'telefono' => $telefono, 'matricula' => $alumnos->count() === 1 ? $alumnos->first()->matricula : null,
             'direccion' => 'entrante', 'tipo' => 'texto', 'cuerpo' => mb_substr((string) $texto, 0, 4000) ?: '(vacío)',
-            'estado' => 'recibido', 'wa_id' => $waId,
+            'estado' => 'recibido',
         ]);
+        if (! $entrante->wasRecentlyCreated) {
+            return;
+        }
 
         ResponderWhatsApp::dispatch($entrante->id);
     }

@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\WhatsappMensaje;
 use App\Services\Cobranza\CampanaService;
 use App\Services\Cobranza\RecargoService;
+use App\Services\WhatsApp\Mensajeria;
 use App\Services\WhatsApp\Plantillas;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -137,6 +138,20 @@ class CampanasCobranzaTest extends TestCase
         $otra = app(CampanaService::class)->lanzar('con_bloqueo', 'aviso_bloqueo', ['sede_id' => $this->lor], 'Repetida 2', $cajera);
         $this->assertSame(0, $otra->en_cola);
         $this->assertSame(1, $otra->omitidos['Ya se le envió este aviso hoy.']);
+    }
+
+    public function test_si_falla_a_la_mitad_no_queda_campana_a_medias(): void
+    {
+        $this->mock(Mensajeria::class)->shouldReceive('plantilla')->andThrow(new \RuntimeException('falla de red'));
+
+        try {
+            app(CampanaService::class)->lanzar('con_bloqueo', 'aviso_bloqueo', ['sede_id' => $this->lor], 'Fallida', User::where('email', 'caja@cuop.test')->first());
+            $this->fail('Debió fallar');
+        } catch (\RuntimeException) {
+        }
+
+        $this->assertSame(0, CampanaCobranza::count());
+        $this->assertSame(0, WhatsappMensaje::whereNotNull('campana_id')->count());
     }
 
     public function test_pantalla_de_campanas_y_permisos(): void

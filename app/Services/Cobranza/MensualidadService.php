@@ -6,6 +6,7 @@ use App\Enums\TipoAdeudo;
 use App\Models\Adeudo;
 use App\Models\Alumno;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class MensualidadService
@@ -39,6 +40,18 @@ class MensualidadService
      * @return array{generados:int, omitidos:int, concepto:string, ingles:int}
      */
     public function generar(CarbonInterface $mes, bool $simular = false): array
+    {
+        if ($simular) {
+            return $this->generarSinCandado($mes, true);
+        }
+
+        // Candado por mes: si se corre a mano mientras corre la tarea programada, la segunda espera
+        // a que termine la primera y ya no duplica cargos.
+        return Cache::lock('cobranza:mensualidad:'.$mes->format('Y-m'), 600)
+            ->block(120, fn () => $this->generarSinCandado($mes, false));
+    }
+
+    private function generarSinCandado(CarbonInterface $mes, bool $simular): array
     {
         $inicioMes = $mes->copy()->startOfMonth();
         $concepto = self::concepto($inicioMes);
