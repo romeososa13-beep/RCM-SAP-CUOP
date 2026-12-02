@@ -41,7 +41,7 @@ class Mensajeria
             'plantilla' => $clave, 'variables' => $variables, 'cuerpo' => Plantillas::vistaPrevia($clave, $variables),
             'estado' => 'en_cola', 'user_id' => $usuario?->id, 'campana_id' => $campanaId,
         ]);
-        EnviarWhatsApp::dispatch($m->id)->afterCommit();
+        EnviarWhatsApp::dispatch($m->id);
 
         return [$m, null];
     }
