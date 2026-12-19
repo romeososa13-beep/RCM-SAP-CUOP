@@ -1,0 +1,74 @@
+name: Despliegue
+
+# Instala en el servidor cada cambio de main, solo después de que «Pruebas» pasó.
+# También se puede lanzar a mano: Actions › Despliegue › Run workflow.
+# Configuración (una sola vez): docs/INSTALACION.md §7.
+
+on:
+  workflow_run:
+    workflows: [Pruebas]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: despliegue-produccion
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    name: Instalar en el servidor
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    environment: produccion
+    timeout-minutes: 20
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+
+    steps:
+      - name: Revisar configuración
+        id: config
+        run: |
+          faltan=""
+          for v in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_HOST_KEY; do
+            [ -n "${!v}" ] || faltan="$faltan $v"
+          done
+          if [ -n "$faltan" ]; then
+            echo "::notice::Despliegue automático sin configurar (faltan:$faltan). Ver docs/INSTALACION.md §7."
+            echo "listo=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "listo=si" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Preparar llave SSH
+        if: steps.config.outputs.listo == 'si'
+        run: |
+          puerto="${DEPLOY_PORT:-22}"
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/despliegue
+          chmod 600 ~/.ssh/despliegue
+          # Se fija la llave del servidor: si no coincide, la conexión se rechaza.
+          if [ "$puerto" = "22" ]; then destino="$DEPLOY_HOST"; else destino="[$DEPLOY_HOST]:$puerto"; fi
+          printf '%s %s\n' "$destino" "$DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
+
+      - name: Instalar (scripts/desplegar.sh)
+        if: steps.config.outputs.listo == 'si'
+        run: |
+          # La llave solo puede ejecutar scripts/desplegar.sh en el servidor (command= en authorized_keys).
+          ssh -i ~/.ssh/despliegue -p "${DEPLOY_PORT:-22}" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" desplegar
+
+      - name: Borrar llave
+        if: always()
+        run: rm -f ~/.ssh/despliegue

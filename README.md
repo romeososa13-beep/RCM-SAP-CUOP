@@ -121,6 +121,9 @@ DB_CONNECTION=mysql DB_DATABASE=erp_cuop_test php artisan test  # contra MySQL
 Cada push a `main` y cada pull request corre en GitHub Actions (`.github/workflows/pruebas.yml`):
 formato con Pint, `composer audit` y la suite completa contra **MySQL 8** y **SQLite**.
 
+Si las pruebas de `main` pasan, `.github/workflows/despliegue.yml` instala el cambio en el
+servidor por SSH (`scripts/desplegar.sh`). Se activa una vez: [`docs/INSTALACION.md` §7](docs/INSTALACION.md).
+
 ## Reglas de negocio implementadas
 
 - `monto_original` nunca se modifica; `saldo_pendiente` = original + recargo − pagos vigentes.
