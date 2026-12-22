@@ -134,6 +134,46 @@ cd /var/www/erp-cuop && scripts/desplegar.sh
 ```
 
 Pone el sitio en mantenimiento, baja lo último de `main`, migra, recompila y reinicia la cola.
+Si un paso falla, se detiene con un mensaje `ERROR` y el sitio queda en mantenimiento hasta
+corregirlo y volver a correrlo (o `php artisan up`).
+
+### Instalación automática desde GitHub (recomendado)
+
+Con esto, cada cambio que entra a `main` se instala solo en el servidor, **después** de que las
+pruebas pasan (workflow `.github/workflows/despliegue.yml`). Se configura una sola vez:
+
+**1. En el servidor**, entre por SSH con el usuario dueño de la carpeta del ERP y corra:
+
+```bash
+cd /var/www/erp-cuop && git pull --ff-only origin main && bash scripts/activar-despliegue-automatico.sh
+```
+
+El script crea una llave SSH que **solo puede ejecutar `scripts/desplegar.sh`**: no abre una
+terminal, no ejecuta otros comandos ni permite túneles. Al final muestra cinco valores.
+
+**2. En GitHub**, abra el repositorio › **Settings** › **Secrets and variables** › **Actions** ›
+**New repository secret**, y cree un secreto por cada valor que mostró el script:
+
+| Secreto | Qué es |
+|---|---|
+| `DEPLOY_HOST` | IP o dominio del servidor |
+| `DEPLOY_PORT` | Puerto SSH (normalmente 22) |
+| `DEPLOY_USER` | Usuario dueño de la carpeta del ERP |
+| `DEPLOY_HOST_KEY` | Llave pública del servidor (GitHub rechaza la conexión si no coincide) |
+| `DEPLOY_SSH_KEY` | Llave privada completa, de `-----BEGIN` a `END-----` |
+
+**3. Pruébelo:** repositorio › **Actions** › **Despliegue** › **Run workflow**. Al terminar, el
+registro del paso «Instalar» debe decir `Listo: <commit>`.
+
+Notas:
+
+- Mientras falten los secretos, el workflow no hace nada (solo deja un aviso) y no marca error.
+- Si falla, GitHub envía un correo al dueño del repositorio; el registro indica el paso.
+- Para revocar el acceso, borre la línea que termina en `erp-cuop-despliegue-github` de
+  `~/.ssh/authorized_keys` en el servidor. Volver a correr el script genera una llave nueva
+  (actualice entonces `DEPLOY_SSH_KEY` en GitHub).
+- Si el servidor tiene un firewall que solo deja entrar por SSH a ciertas IPs, GitHub Actions
+  no podrá conectarse: sus IPs cambian.
 
 ## 8. Carga inicial de datos (Loreto)
 
